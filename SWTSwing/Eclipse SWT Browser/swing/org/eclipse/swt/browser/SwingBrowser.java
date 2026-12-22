@@ -17,6 +17,7 @@ import java.awt.Container;
 import java.util.EventObject;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.SWTException;
 import org.eclipse.swt.internal.swing.BrowserLocationChangedEvent;
 import org.eclipse.swt.internal.swing.BrowserLocationChangingEvent;
 import org.eclipse.swt.internal.swing.CBrowser;
@@ -48,6 +49,51 @@ public class SwingBrowser extends WebBrowser {
 
 public void create(Composite parent, int style) {
 	handle = browser.handle;
+	((CBrowser)handle).setFunctionHandler(this::callFunction);
+	browser.addListener(SWT.Dispose, e -> ((CBrowser)handle).dispose());
+}
+
+private Object callFunction(int index, String token, Object[] arguments) {
+	BrowserFunction function = functions.get(index);
+	if (function == null || !token.equals (function.token)) return null;
+	try {
+		Object result = function.function (arguments);
+		if (isScriptValue (result)) return result;
+		return CreateErrorString (new SWTException (SWT.ERROR_INVALID_RETURN_VALUE).getLocalizedMessage ());
+	} catch (Exception e) {
+		return CreateErrorString (String.valueOf (e.getLocalizedMessage ()));
+	}
+}
+
+private static boolean isScriptValue(Object value) {
+	if (value instanceof Object[] array) {
+		for (Object element : array) {
+			if (!isScriptValue (element)) return false;
+		}
+		return true;
+	}
+	return value == null || value instanceof String || value instanceof Boolean || value instanceof Number;
+}
+
+@Override
+public void createFunction(BrowserFunction function) {
+	super.createFunction(function);
+	updatePageScripts();
+}
+
+@Override
+public void destroyFunction(BrowserFunction function) {
+	super.destroyFunction(function);
+	updatePageScripts();
+}
+
+private void updatePageScripts() {
+	((CBrowser)handle).setPageScripts(functions.values().stream().map(function -> function.functionString).toList());
+}
+
+@Override
+String getJavaCallDeclaration() {
+	return ((CBrowser)handle).getJavaCallDeclaration();
 }
 
 public static void clearSessions () {
@@ -60,8 +106,13 @@ public boolean back() {
 
 public boolean execute(String script) {
 	if (script == null) SWT.error(SWT.ERROR_NULL_ARGUMENT);
-	// TODO: impossible to implement. Check in future versions of Java...
-	return false;
+	// Only possible with JavaFX.
+	return ((CBrowser)handle).execute(script);
+}
+
+@Override
+public Object evaluate(String script) throws SWTException {
+	return ((CBrowser)handle).evaluate(script);
 }
 
 public boolean forward() {

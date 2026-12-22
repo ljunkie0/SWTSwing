@@ -90,6 +90,33 @@ The Eclipse light and dark themes set fixed colors on most widgets, which would 
 
 To use the unmodified Eclipse themes, clear **Adapt Eclipse theme and editor colors to the look and feel** in **General > Appearance > SWTSwing** and restart.
 
+Browser with JavaScript (optional)
+----------------------------------
+
+By default, the SWT `Browser` is based on Swing's `JEditorPane`. It shows simple HTML and cannot run JavaScript, so previews such as those of Markdown viewers stay empty. If JavaFX is on the Java command line, SWTSwing uses its WebView instead, including `execute`, `evaluate` and `BrowserFunction`. SWTSwing does not ship JavaFX: install it yourself and add it to `eclipse.ini`, after `-vmargs`.
+
+Use a JavaFX version that supports the Java version Eclipse runs on, for example JavaFX 25 for Java 25. The bundled WebKit has to be recent enough for the scripts of the page: some Markdown viewers need JavaFX 21 or newer. Copy the platform jars to a directory, for example from Maven Central:
+
+```sh
+for module in base graphics controls media swing web; do
+  mvn dependency:copy -Dartifact=org.openjfx:javafx-$module:25.0.5.1:jar:linux -DoutputDirectory=$HOME/javafx
+done
+```
+
+Then add these lines with the absolute path of the directory:
+
+```
+--module-path=/home/user/javafx
+--add-modules=javafx.web,javafx.swing
+--enable-native-access=javafx.graphics,javafx.web
+```
+
+The `lib` directory of a JavaFX SDK works as well. The Debian and Ubuntu package `openjfx` (`--module-path=/usr/share/openjfx/lib`) additionally needs `-Djava.library.path=/usr/lib/x86_64-linux-gnu/jni`. Its version 11 is the oldest that SWTSwing supports, but it is too old for many current scripts and should not be used for untrusted web sites.
+
+In a Wayland session, start Eclipse with the environment variable `GDK_BACKEND=x11`, for example with `Exec=env GDK_BACKEND=x11 /opt/eclipse/eclipse` in the desktop file, or with `-nosplash`. The Eclipse launcher otherwise opens its splash screen on Wayland in the Java process, and JavaFX, which only supports X11, would crash there. SWTSwing does not use JavaFX in this case.
+
+If JavaFX cannot be started, SWTSwing prints the reason to the error output and falls back to `JEditorPane`. `setUrl` ignores POST data and headers.
+
 SWT snippet launcher
 --------------------
 

@@ -22,6 +22,12 @@
 	<name>SWTSwing</name>
 	<description>SWT implementation running on Swing</description>
 
+	<properties>
+		<!-- JavaFX is optional at run time and not shipped. This is the oldest
+		supported version, so the code cannot use newer API by accident. -->
+		<javafx.version>11.0.2</javafx.version>
+	</properties>
+
 	<!-- PDE/m2e needs the SWT API baseline on non-Windows workstations.
        Tycho resolves bundle dependencies from the p2 target platform. -->
 	<dependencies>
@@ -29,6 +35,36 @@
 			<groupId>org.eclipse.platform</groupId>
 			<artifactId>org.eclipse.swt.win32.win32.x86_64</artifactId>
 			<version>${swt.version}</version>
+			<scope>provided</scope>
+		</dependency>
+		<!-- For m2e. Tycho ignores these dependencies and uses the copies listed
+		in build.properties. -->
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-base</artifactId>
+			<version>${javafx.version}</version>
+			<classifier>linux</classifier>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-graphics</artifactId>
+			<version>${javafx.version}</version>
+			<classifier>linux</classifier>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-swing</artifactId>
+			<version>${javafx.version}</version>
+			<classifier>linux</classifier>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.openjfx</groupId>
+			<artifactId>javafx-web</artifactId>
+			<version>${javafx.version}</version>
+			<classifier>linux</classifier>
 			<scope>provided</scope>
 		</dependency>
 	</dependencies>
@@ -69,6 +105,46 @@
 									<version>${swt.version}</version>
 									<outputDirectory>
 										${project.build.directory}/swt-platform</outputDirectory>
+								</artifactItem>
+							</artifactItems>
+						</configuration>
+					</execution>
+					<execution>
+						<id>copy-javafx-compile-api</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/javafx</outputDirectory>
+							<artifactItems>
+								<artifactItem>
+									<groupId>org.openjfx</groupId>
+									<artifactId>javafx-base</artifactId>
+									<version>${javafx.version}</version>
+									<classifier>linux</classifier>
+									<destFileName>javafx-base.jar</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.openjfx</groupId>
+									<artifactId>javafx-graphics</artifactId>
+									<version>${javafx.version}</version>
+									<classifier>linux</classifier>
+									<destFileName>javafx-graphics.jar</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.openjfx</groupId>
+									<artifactId>javafx-swing</artifactId>
+									<version>${javafx.version}</version>
+									<classifier>linux</classifier>
+									<destFileName>javafx-swing.jar</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.openjfx</groupId>
+									<artifactId>javafx-web</artifactId>
+									<version>${javafx.version}</version>
+									<classifier>linux</classifier>
+									<destFileName>javafx-web.jar</destFileName>
 								</artifactItem>
 							</artifactItems>
 						</configuration>

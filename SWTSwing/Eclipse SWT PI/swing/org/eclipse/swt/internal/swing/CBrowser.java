@@ -20,6 +20,7 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Enumeration;
 
@@ -79,7 +80,19 @@ class CBrowserImplementation extends JScrollPane implements CBrowser {
 			}
 			@Override
 			protected InputStream getStream(URL page) throws IOException {
-				return super.getStream(resolveRedirects(page));
+				URL resolvedPage = resolveRedirects(page);
+				if(SwingUtilities.isEventDispatchThread()) {
+					return super.getStream(resolvedPage);
+				}
+				// Outside the EDT, the default implementation applies the content type with invokeAndWait().
+				// That blocks forever when the EDT is waiting for the SWT thread, which is this one.
+				URLConnection connection = resolvedPage.openConnection();
+				InputStream stream = connection.getInputStream();
+				String contentType = connection.getContentType();
+				if(contentType != null) {
+					setContentType(contentType);
+				}
+				return stream;
 			}
 		};
 		userAttributeHandler = new UserAttributeHandler(editorPane);
@@ -238,7 +251,8 @@ class CBrowserImplementation extends JScrollPane implements CBrowser {
 	}
 	
 	public boolean setURL(String url, String postData, String[] headers) {
-		if(url != null && url.startsWith("file://")) {
+		// "file:///path" is a valid URL without host. Only the form "file://path" would take the first segment as host.
+		if(url != null && url.startsWith("file://") && !url.startsWith("file:///")) {
 			url = "file:/" + url.substring("file://".length());
 		}
 		BrowserLocationChangingEvent browserLocationChangingEvent = new BrowserLocationChangingEvent(CBrowserImplementation.this, url);
@@ -332,7 +346,14 @@ public interface CBrowser extends CComposite {
 		private Factory() {}
 
 		public static CBrowser newInstance(Browser browser, int style) {
-//			if ((style & SWT.SIMPLE) != 0) {
+			if(JavaFX.isAvailable()) {
+				try {
+					return new CBrowserFXImplementation(browser, style);
+				} catch(Exception | LinkageError e) {
+					// Typically, java.library.path does not contain the native libraries.
+					JavaFX.disable(e);
+				}
+			}
 			return new CBrowserImplementation(browser, style);
 		}
 
@@ -357,5 +378,38 @@ public interface CBrowser extends CComposite {
 	public boolean isForwardEnabled();
 
 	public boolean setText(String html, boolean trusted);
+
+	/** Executes the BrowserFunction that a script has called. */
+	public static interface FunctionHandler {
+		public Object call(int index, String token, Object[] arguments);
+	}
+
+	public default boolean isJavaScriptSupported() {
+		return false;
+	}
+
+	public default boolean execute(String script) {
+		return false;
+	}
+
+	/** Executes the body of a function and returns its result, or throws an SWTException. */
+	public default Object evaluate(String script) {
+		return null;
+	}
+
+	/** Returns the script that defines the function callJava(index, token, args). */
+	public default String getJavaCallDeclaration() {
+		return "";
+	}
+
+	public default void setFunctionHandler(FunctionHandler functionHandler) {
+	}
+
+	/** Sets the scripts to execute in every new page. */
+	public default void setPageScripts(java.util.List<String> scripts) {
+	}
+
+	public default void dispose() {
+	}
 
 }

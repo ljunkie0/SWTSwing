@@ -29,4 +29,6 @@ Export-Package: org.eclipse.swt,
  org.eclipse.swt.swtswing,
  org.eclipse.swt.widgets
 DynamicImport-Package: com.formdev.flatlaf,
- com.formdev.flatlaf.*
+ com.formdev.flatlaf.*,
+ javafx.*,
+ netscape.javascript
