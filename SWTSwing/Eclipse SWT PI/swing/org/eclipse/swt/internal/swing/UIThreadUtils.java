@@ -168,7 +168,9 @@ public class UIThreadUtils {
 			exclusiveSectionCount++;
 			return;
 		}
-		while(exception != null || !mainThread.isAlive()) {
+		// The main thread only picks up the exception once the EDT has left the outermost section,
+		// so waiting for it in a nested section would block both threads forever.
+		while(exclusiveDispatchThread != Thread.currentThread() && (exception != null || !mainThread.isAlive())) {
 			try {
 				Thread.sleep(100);
 			} catch(Exception e) {}

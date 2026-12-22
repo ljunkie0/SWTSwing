@@ -314,13 +314,18 @@ class CTreeImplementation extends JScrollPane implements CTree {
 				return backgroundImageIcon == null && super.isOpaque();
 			}
 			protected void paintComponent (Graphics g) {
+				// GC.copyArea can paint this component again from within a paint event.
+				Graphics outerGraphics = graphics;
 				graphics = g;
-				Utils.addDesktopRenderingHints((Graphics2D)g);
-				putClientProperty(Utils.SWTSwingGraphics2DClientProperty, g);
-				super.paintComponent(g);
-				handle.processEvent(new PaintEvent(this, PaintEvent.PAINT, null));
-				putClientProperty(Utils.SWTSwingGraphics2DClientProperty, null);
-				graphics = null;
+				try {
+					Utils.addDesktopRenderingHints((Graphics2D)g);
+					putClientProperty(Utils.SWTSwingGraphics2DClientProperty, g);
+					super.paintComponent(g);
+					handle.processEvent(new PaintEvent(this, PaintEvent.PAINT, null));
+				} finally {
+					putClientProperty(Utils.SWTSwingGraphics2DClientProperty, outerGraphics);
+					graphics = outerGraphics;
+				}
 			}
 		};
 		userAttributeHandler = new UserAttributeHandler(treeTable);

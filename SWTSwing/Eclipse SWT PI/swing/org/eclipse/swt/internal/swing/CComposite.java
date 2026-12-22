@@ -91,16 +91,21 @@ class CCompositeImplementation extends JPanel implements CComposite {
 				return (CCompositeImplementation.this == null || backgroundImageIcon == null) && super.isOpaque();
 			}
 			protected void paintComponent (Graphics g) {
+				// GC.copyArea can paint this component again from within a paint event.
+				Graphics outerGraphics = graphics;
 				graphics = g;
-				Utils.addDesktopRenderingHints((Graphics2D)g);
-				putClientProperty(Utils.SWTSwingGraphics2DClientProperty, g);
-				if(!(getParent() instanceof JViewport)) {
-					Utils.paintTiledImage(this, g, backgroundImageIcon);
+				try {
+					Utils.addDesktopRenderingHints((Graphics2D)g);
+					putClientProperty(Utils.SWTSwingGraphics2DClientProperty, g);
+					if(!(getParent() instanceof JViewport)) {
+						Utils.paintTiledImage(this, g, backgroundImageIcon);
+					}
+					super.paintComponent(g);
+					handle.processEvent(new PaintEvent(this, PaintEvent.PAINT, null));
+				} finally {
+					putClientProperty(Utils.SWTSwingGraphics2DClientProperty, outerGraphics);
+					graphics = outerGraphics;
 				}
-				super.paintComponent(g);
-				handle.processEvent(new PaintEvent(this, PaintEvent.PAINT, null));
-				putClientProperty(Utils.SWTSwingGraphics2DClientProperty, null);
-				graphics = null;
 			}
 			public Color getBackground() {
 				return CCompositeImplementation.this != null && userAttributeHandler != null && userAttributeHandler.background != null? userAttributeHandler.background: super.getBackground();

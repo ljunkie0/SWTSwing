@@ -27,10 +27,17 @@ import java.awt.Stroke;
 import java.awt.font.FontRenderContext;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.SWTException;
+import org.eclipse.swt.internal.swing.CControl;
 import org.eclipse.swt.internal.swing.CGC;
 import org.eclipse.swt.internal.swing.LookAndFeelUtils;
 import org.eclipse.swt.internal.swing.Utils;
@@ -167,6 +174,96 @@ static int checkStyle(int style) {
 	return style & (SWT.LEFT_TO_RIGHT | SWT.RIGHT_TO_LEFT);
 }
 
+/** The control captures in progress, innermost first. Only used by the thread that dispatches SWT events. */
+private static ControlCapture currentCapture;
+
+private static class ControlCapture {
+	final ControlCapture parent = currentCapture;
+	final Control control;
+	final BufferedImage buffer;
+	/** Whether the capture was requested by a paint listener of the control. */
+	final boolean isPainting;
+	/** The content at the time a paint listener of the control called copyArea. */
+	BufferedImage snapshot;
+
+	ControlCapture(Control control, BufferedImage buffer, boolean isPainting) {
+		this.control = control;
+		this.buffer = buffer;
+		this.isPainting = isPainting;
+	}
+}
+
+/**
+ * Swing offers no access to the pixels that are already on the screen, so the control is painted again
+ * into a buffer. This sends another paint event. When a paint listener itself calls copyArea, the
+ * nested call must not paint again: it reads what the listeners before it have painted into the buffer.
+ */
+private static void copyControlArea(Control control, Image image, int x, int y) {
+	Graphics paintGraphics = getPaintGraphics(control);
+	for (ControlCapture capture = currentCapture; capture != null; capture = capture.parent) {
+		if (capture.control == control) {
+			if (capture.snapshot == null) {
+				capture.snapshot = new BufferedImage(capture.buffer.getWidth(), capture.buffer.getHeight(), BufferedImage.TYPE_INT_ARGB);
+				drawBuffer(capture.buffer, capture.snapshot, 0, 0);
+				// The snapshot is all the outer call needs: an empty clip skips painting the children.
+				if (capture.isPainting && paintGraphics != null) paintGraphics.setClip(0, 0, 0, 0);
+			}
+			drawBuffer(capture.buffer, image.handle, x, y);
+			return;
+		}
+	}
+	int width = control.handle.getWidth();
+	int height = control.handle.getHeight();
+	if (width <= 0 || height <= 0) return;
+	ControlCapture capture = new ControlCapture(control, new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB), paintGraphics != null);
+	List<JComponent> doubleBufferedComponents = new ArrayList<>();
+	disableDoubleBuffering(control.handle, doubleBufferedComponents);
+	Graphics graphics = capture.buffer.getGraphics();
+	currentCapture = capture;
+	try {
+		control.handle.paint(graphics);
+	} finally {
+		// Swing resets internal flags of the components, which makes them use the offscreen buffer when an outer paint
+		// continues with them. So the double buffering stays off until that paint has ended.
+		SwingUtilities.invokeLater(() -> {
+			for (JComponent component : doubleBufferedComponents) component.setDoubleBuffered(true);
+		});
+		currentCapture = capture.parent;
+		graphics.dispose();
+	}
+	// Within a paint event, only the content painted before the call counts.
+	drawBuffer(capture.isPainting && capture.snapshot != null ? capture.snapshot : capture.buffer, image.handle, x, y);
+}
+
+/**
+ * Makes the components paint directly to the given graphics. Swing would otherwise use its offscreen buffer, which
+ * a paint in progress needs for the window. Switching off the double buffering of the RepaintManager is no option:
+ * that discards its buffer in the middle of the paint.
+ */
+private static void disableDoubleBuffering(java.awt.Component component, List<JComponent> doubleBufferedComponents) {
+	if (component instanceof JComponent && component.isDoubleBuffered()) {
+		((JComponent) component).setDoubleBuffered(false);
+		doubleBufferedComponents.add((JComponent) component);
+	}
+	if (component instanceof java.awt.Container) {
+		for (java.awt.Component child : ((java.awt.Container) component).getComponents()) {
+			disableDoubleBuffering(child, doubleBufferedComponents);
+		}
+	}
+}
+
+/** Returns the graphics of the paint event that the control is processing, or null. */
+private static Graphics getPaintGraphics(Control control) {
+	java.awt.Container clientArea = ((CControl) control.handle).getClientArea();
+	return clientArea instanceof JComponent ? (Graphics) ((JComponent) clientArea).getClientProperty(Utils.SWTSwingGraphics2DClientProperty) : null;
+}
+
+private static void drawBuffer(BufferedImage source, java.awt.Image target, int x, int y) {
+	Graphics graphics = target.getGraphics();
+	graphics.drawImage(source, -x, -y, null);
+	graphics.dispose();
+}
+
 /**
  * Copies a rectangular area of the receiver at the specified
  * position into the image, which must be of type <code>SWT.BITMAP</code>.
@@ -185,11 +282,7 @@ static int checkStyle(int style) {
  */
 public void copyArea(Image image, int x, int y) {
 	if (drawable instanceof Control) {
-		Control control = (Control) drawable;
-		Graphics graphics = image.handle.getGraphics();
-		graphics.translate(-x, -y);
-		control.handle.paint(graphics);
-		graphics.translate(x, y);
+		copyControlArea((Control) drawable, image, x, y);
 		return;
 	}
 	if (drawable instanceof Display) {
