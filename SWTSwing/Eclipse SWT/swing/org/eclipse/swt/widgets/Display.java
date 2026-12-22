@@ -46,6 +46,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.Icon;
 import javax.swing.JComponent;
@@ -2886,12 +2887,26 @@ public void wake () {
 	UIThreadUtils.wakeUIThread();
 }
 
+/** Whether an event that runs the messages of the synchronizer is in the AWT event queue. */
+private final AtomicBoolean isMessageEventPosted = new AtomicBoolean();
+
+/**
+ * Posts an event that runs the messages of the synchronizer. The synchronizer only calls this for the first message
+ * in its queue, because native event loops look for messages themselves. Here, only posted events run them.
+ */
 void wakeThread () {
+	if (!isMessageEventPosted.compareAndSet(false, true)) return;
 	SwingUtilities.invokeLater(new Runnable() {
 		public void run() {
+			isMessageEventPosted.set(false);
 			UIThreadUtils.startExclusiveSection(Display.this);
 			try {
-				runAsyncMessages (true);
+				while (synchronizer != null && !synchronizer.isMessagesEmpty()) {
+					// The message can run an event loop, for example of a modal dialog, or throw an exception.
+					// The remaining messages need an event of their own then, or they and all later ones get stuck.
+					wakeThread();
+					runAsyncMessages (false);
+				}
 			} catch(Throwable t) {
 				UIThreadUtils.storeException(t);
 			}
